@@ -1,7 +1,8 @@
 {
     "name": "ROS 2 Development",
     "build": {
-        "dockerfile": "Dockerfile"
+        "dockerfile": "Dockerfile",
+        "context": ".."
     },
 
     "workspaceFolder": "/robotarm_description",
@@ -18,24 +19,21 @@
             ]
         }
     },
-    
+
     "mounts": [
         "source=${localWorkspaceFolder},target=/robotarm_description,type=bind",
         "source=/etc/localtime,target=/etc/localtime,type=bind,ro",
         "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind"
     ],
-    
+
     "runArgs": [
         "--network=host",
         "--ipc=host",
-        "--privileged",
-        "--env=DISPLAY=${localEnv:DISPLAY}"
+        "--privileged"
     ],
 
     "containerEnv": {
         "QT_QPA_PLATFORM": "xcb",
         "DISPLAY": "${localEnv:DISPLAY}"
-    },
-    
-    "postCreateCommand": "rosdep update && rosdep install --from-paths . --ignore-src -r -y"
+    }
 }

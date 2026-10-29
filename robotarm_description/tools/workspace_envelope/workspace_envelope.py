@@ -3,10 +3,11 @@
 
 Resolves the robot's xacro to a URDF, parses the joint chain, sweeps the
 reachable joint space, and computes forward kinematics for a chosen
-reference link (default: tcp). Optionally renders the robot's STL meshes
-for scale/context.
+reference point (default: the wrist center, where the axes of the last three
+revolute joints -- axis4/5/6 -- intersect). Optionally renders the robot's
+STL meshes for scale/context.
 
-Two styles (--style): "ours" fills in every point the reference link
+Two styles (--style): "ours" fills in every point the reference point
 reaches over all joints that affect its position. "kuka" mimics a
 manufacturer manual's diagram: the side view only sweeps the joints that
 pitch in the arm's own vertical plane, the top view is just the outline
@@ -96,11 +97,18 @@ def joints_up_to_link(chain, reference_link):
     return chain[:idx + 1]
 
 
-def active_joints(prefix):
-    """Revolute joints in `prefix` whose angle can move the final link's position
-    (i.e. every revolute joint except the prefix's own last entry, which is
-    inert for its own child's position)."""
-    return [j for j in prefix[:-1] if j.joint_type == 'revolute']
+def active_joints(prefix, point):
+    """Revolute joints in `prefix` whose angle can move `point` (given in the
+    frame of the prefix's final child link): every one of them, except the
+    prefix's own last joint when `point` lies on its axis, since a rotation
+    never moves a point on its own axis (e.g. a link's origin)."""
+    revolute = [j for j in prefix if j.joint_type == 'revolute']
+    last = prefix[-1]
+    if last.joint_type == 'revolute':
+        axis = last.axis / np.linalg.norm(last.axis)
+        if np.linalg.norm(np.cross(point, axis)) < 1e-9:
+            revolute = revolute[:-1]
+    return revolute
 
 
 def rpy_to_R(rpy):
@@ -142,8 +150,8 @@ def axis_rotation_batch(axis, q):
     return T
 
 
-def fk_positions_batch(chain, reference_link, varying_joints, angles):
-    """Position of `reference_link` for N joint configurations. `varying_joints`
+def fk_positions_batch(chain, reference_link, point, varying_joints, angles):
+    """Position of `point` (in `reference_link`'s frame) for N joint configurations. `varying_joints`
     is the list of joint names that differ per sample, taken from `angles`
     columns in that same order; every other joint up to `reference_link`
     (including its own parent joint, which is inert for its own position
@@ -160,7 +168,7 @@ def fk_positions_batch(chain, reference_link, varying_joints, angles):
         else:
             R = np.broadcast_to(np.eye(4), (n, 4, 4))
         T = T @ (O[None, :, :] @ R)
-    return T[:, :3, 3]
+    return T[:, :3, :3] @ point + T[:, :3, 3]
 
 
 def fk_pose_single(chain, angle_by_joint):
@@ -177,6 +185,38 @@ def fk_pose_single(chain, angle_by_joint):
         T = T @ O @ R
         poses[j.child] = T
     return poses
+
+
+def wrist_center(chain):
+    """Intersection of the axes of the chain's last three revolute joints
+    (axis4/5/6 on a spherical wrist), as a point fixed in the frame of the
+    first wrist joint's parent link -- that link is only moved by the joints
+    upstream of the wrist, and neither do the wrist joints move the point,
+    since it lies on all three of their axes.
+
+    Computed at the zero pose as the least-squares closest point to the three
+    axis lines (exact for a true spherical wrist). Returns (link, point in
+    that link's frame, wrist joints, distance of each wrist axis from the
+    point -- all ~0 unless the wrist has an offset)."""
+    wrist = [j for j in chain if j.joint_type == 'revolute'][-3:]
+    poses = fk_pose_single(chain, {})
+    A = np.zeros((3, 3))
+    b = np.zeros(3)
+    lines = []
+    for j in wrist:
+        # A joint's frame is its child link's frame; the axis passes through its origin.
+        T = poses[j.child]
+        o = T[:3, 3]
+        d = T[:3, :3] @ (j.axis / np.linalg.norm(j.axis))
+        P = np.eye(3) - np.outer(d, d)
+        A += P
+        b += P @ o
+        lines.append((o, d))
+    p = np.linalg.lstsq(A, b, rcond=None)[0]
+    dist = [float(np.linalg.norm(np.cross(p - o, d))) for o, d in lines]
+    link = wrist[0].parent
+    T_link = poses.get(link, np.eye(4))
+    return link, T_link[:3, :3].T @ (p - T_link[:3, 3]), wrist, dist
 
 
 def axis_world_direction(chain, joint_name):
@@ -381,7 +421,7 @@ def make_figure(style, ours, kuka, mesh_data_by_link, bins, output, dpi, show):
 
     for (kind, data), (ax_side, ax_top) in zip(rows, axes):
         render_panel(kind, ax_side, ax_top, data, mesh_data_by_link, bins)
-        suffix = 'all axes' if kind == 'ours' else 'axis2/3/5 side, axis1 sweep, outlines (KUKA style)'
+        suffix = 'all axes' if kind == 'ours' else f'{data["label"]}, outlines (KUKA style)'
         ax_side.set_title(f'{ax_side.get_title()} -- {suffix}')
         ax_top.set_title(f'{ax_top.get_title()} -- {suffix}')
 
@@ -395,14 +435,16 @@ def build_argparser():
     p = argparse.ArgumentParser(description='Reachable-workspace envelope: side/top silhouettes via FK sweep.')
     p.add_argument('--urdf', default=None,
                     help='path to robotarm.urdf.xacro (default: resolved via ament_index_python)')
-    p.add_argument('--reference-link', default='tcp',
-                    help='link whose origin is swept (default: tcp). Use "Stage5_1" for the '
-                         'wrist center (intersection of axes 4/5) instead.')
+    p.add_argument('--reference-link', default='wrist_center',
+                    help='point whose reachable positions are swept: "wrist_center" (default) is '
+                         'the intersection of the last three revolute axes (axis4/5/6), the usual '
+                         'reference for a working-envelope diagram; any other value is a URDF link '
+                         'name whose origin is swept instead (e.g. "tcp" or "flange").')
     p.add_argument('--style', choices=['ours', 'kuka', 'both'], default='ours',
-                    help='"ours": fill in every reachable point of the reference link over all '
+                    help='"ours": fill in every reachable point of the reference point over all '
                          'relevant joints. "kuka": manufacturer-manual style -- side view swept '
-                         'over only the axes that pitch in the arm\'s own vertical plane (here '
-                         'axis2/3/5), top view is just the outline swept by the base yaw joint '
+                         'over only the axes that pitch in the arm\'s own vertical plane (axis2/3 '
+                         'for the wrist center, plus axis5 for a link past the wrist), top view is just the outline swept by the base yaw joint '
                          '(axis1) at the resulting max reach. "both": render both, stacked.')
     p.add_argument('--samples', type=int, default=200_000)
     p.add_argument('--sampling', choices=['random', 'grid'], default='random')
@@ -429,36 +471,38 @@ def main(argv=None):
     joints, meshes = parse_joints_and_meshes(root)
     chain = build_chain(joints)
 
-    prefix = joints_up_to_link(chain, args.reference_link)
-    prefix_names = {j.name for j in prefix}
+    if args.reference_link == 'wrist_center':
+        ref_link, ref_point, wrist, dist = wrist_center(chain)
+        if max(dist) > 1e-4:
+            print(f'Warning: wrist axes {[j.name for j in wrist]} do not intersect in one point '
+                  f'(axis distances from best fit: {[f"{d * 1e3:.2f} mm" for d in dist]}); '
+                  f'using the least-squares closest point', file=sys.stderr)
+    else:
+        ref_link, ref_point = args.reference_link, np.zeros(3)
+
+    prefix = joints_up_to_link(chain, ref_link)
+    swept = active_joints(prefix, ref_point)
+    swept_names = {j.name for j in swept}
     if args.verbose:
         print(f'Chain: {[j.name for j in chain]}', file=sys.stderr)
-        print(f'Reference link: {args.reference_link}', file=sys.stderr)
-
-    if args.verbose and prefix[-1].joint_type == 'revolute':
-        # Sanity check: the reference link's own parent joint must be inert for its position.
-        j = prefix[-1]
-        rng = np.random.default_rng(0)
-        base_pos = fk_pose_single(chain, {})[args.reference_link][:3, 3]
-        drift = [np.linalg.norm(fk_pose_single(chain, {j.name: q})[args.reference_link][:3, 3] - base_pos)
-                 for q in rng.uniform(j.lower, j.upper, 3)]
-        ok = all(d < 1e-9 for d in drift)
-        print(f'Own-joint invariance check for {j.name}: max drift={max(drift):.2e} '
-              f'({"OK" if ok else "FAILED"})', file=sys.stderr)
+        if args.reference_link == 'wrist_center':
+            print(f'Reference: wrist center of {[j.name for j in wrist]} = {ref_point} in {ref_link} '
+                  f'frame (axis distances: {[f"{d:.1e} m" for d in dist]})', file=sys.stderr)
+        else:
+            print(f'Reference: origin of {ref_link}', file=sys.stderr)
 
     ours = kuka = None
 
     if args.style in ('ours', 'both'):
-        swept = active_joints(prefix)
         if args.verbose:
             print(f'[ours] swept joints: {[j.name for j in swept]} ({len(swept)})', file=sys.stderr)
         angles = sample_angles(swept, args.samples, args.seed, args.sampling)
-        xyz = fk_positions_batch(chain, args.reference_link, [j.name for j in swept], angles)
+        xyz = fk_positions_batch(chain, ref_link, ref_point, [j.name for j in swept], angles)
         ours = {'side_xyz': xyz, 'top_xyz': xyz}
 
     if args.style in ('kuka', 'both'):
-        pitch_joints = [j for j in classify_joints_by_axis(chain, (0.0, 1.0, 0.0)) if j.name in prefix_names]
-        yaw_joints = [j for j in classify_joints_by_axis(chain, (0.0, 0.0, 1.0)) if j.name in prefix_names]
+        pitch_joints = [j for j in classify_joints_by_axis(chain, (0.0, 1.0, 0.0)) if j.name in swept_names]
+        yaw_joints = [j for j in classify_joints_by_axis(chain, (0.0, 0.0, 1.0)) if j.name in swept_names]
         if not yaw_joints:
             sys.exit(f'--style kuka needs a base yaw joint (axis parallel to world Z) upstream of '
                       f'{args.reference_link!r}, found none')
@@ -473,13 +517,14 @@ def main(argv=None):
         # from the grid's faces, see joint_grid_triangles.
         steps = max(2, round(args.samples ** (1.0 / len(pitch_joints))))
         side_angles = sample_angles(pitch_joints, steps ** len(pitch_joints), args.seed, 'grid')
-        side_xyz = fk_positions_batch(chain, args.reference_link, [j.name for j in pitch_joints], side_angles)
+        side_xyz = fk_positions_batch(chain, ref_link, ref_point, [j.name for j in pitch_joints], side_angles)
         grid_xz = side_xyz[:, [0, 2]].reshape((steps,) * len(pitch_joints) + (2,))
         side_mask = rasterize_triangles(joint_grid_triangles(grid_xz), args.outline_resolution)
         if args.verbose:
             print(f'[kuka] side grid: {steps} steps/joint, mask {side_mask[0].shape}', file=sys.stderr)
         max_r = float(np.max(np.hypot(side_xyz[:, 0], side_xyz[:, 1])))
-        kuka = {'side_mask': side_mask, 'top_outline': axis1_sweep_outline(max_r, yaw_joint)}
+        kuka = {'side_mask': side_mask, 'top_outline': axis1_sweep_outline(max_r, yaw_joint),
+                'label': f'{"/".join(j.name for j in pitch_joints)} side, {yaw_joint.name} sweep'}
 
     mesh_data_by_link = {}
     if not args.no_mesh:

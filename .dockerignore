@@ -1,0 +1,16 @@
+# The image only needs package.xml files; everything else reaches the container via the bind mount.
+.git/
+.devcontainer/
+.vscode/
+build/
+install/
+log/
+**/meshes/
+**/.venv/
+**/.env*
+**/__pycache__/
+**/.pytest_cache/
+**/*.egg-info/
+**/output/
+**/*.log
+**/*.log.zip
