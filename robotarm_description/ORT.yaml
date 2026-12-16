@@ -26,24 +26,36 @@ names:
       effort: 8.0
       velocity: 3.14
       armature: 0.00693
+      friction: 0.516
+      damping: 0.097
     axis2:
       effort: 35.0
       velocity: 2.5
       armature: 0.178
+      friction: 1.798
+      damping: 3.040
     axis3:
       effort: 15.0
       velocity: 2.5
       armature: 0.0254
+      friction: 0.695
+      damping: 0.278
     axis4:
       effort: 5.0
       velocity: 2.5
       armature: 0.00299
+      friction: 0.286
+      damping: 0.029
     axis5:
       effort: 4.0
       velocity: 2.5
       armature: 0.000991
+      friction: 0.309
+      damping: 0.039
     axis6:
       effort: 4.0
       velocity: 2.5
       armature: 0.000991
+      friction: 0.351
+      damping: 0.045
 

@@ -792,6 +792,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="8" velocity="3.14" lower="-3.0543262" upper="3.0543262"/>
             <armature value="0.00693"/>
+            <dynamics damping="0.097" friction="0.516"/>
         </joint>
         <joint name="axis2" type="revolute">
             <origin xyz="0.025 0 0.35" rpy="-1.5707963 0 0"/>
@@ -800,6 +801,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="35" velocity="2.5" lower="-2.7925268" upper="0.34906585"/>
             <armature value="0.178"/>
+            <dynamics damping="3.040" friction="1.798"/>
         </joint>
         <joint name="axis3" type="revolute">
             <origin xyz="0.3 0 0.0185" rpy="0 0 0"/>
@@ -808,6 +810,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="15" velocity="2.5" lower="-2.0943951" upper="2.3212879"/>
             <armature value="0.0254"/>
+            <dynamics damping="0.278" friction="0.695"/>
         </joint>
         <joint name="axis4" type="revolute">
             <origin xyz="0 -0.015 0" rpy="-1.5707963 0 -1.5707963"/>
@@ -816,6 +819,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="5" velocity="2.5" lower="-2.9670597" upper="2.9670597"/>
             <armature value="0.00299"/>
+            <dynamics damping="0.029" friction="0.286"/>
         </joint>
         <joint name="axis5" type="revolute">
             <origin xyz="0 0.002 0.252" rpy="1.5707963 0 0"/>
@@ -824,6 +828,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="4" velocity="2.5" lower="-1.9896753" upper="2.0071286"/>
             <armature value="0.000991"/>
+            <dynamics damping="0.039" friction="0.309"/>
         </joint>
         <joint name="axis6" type="revolute">
             <origin xyz="0 0 0.002" rpy="-1.5707963 0 0"/>
@@ -832,6 +837,7 @@
             <axis xyz="0 0 1"/>
             <limit effort="4" velocity="2.5" lower="-3.0543262" upper="3.0543262"/>
             <armature value="0.000991"/>
+            <dynamics damping="0.045" friction="0.351"/>
         </joint>
         <link name="flange"/>
         <joint name="flange_joint" type="fixed">
