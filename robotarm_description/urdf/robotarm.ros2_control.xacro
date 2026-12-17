@@ -93,7 +93,7 @@
         <joint name="axis1" role="joint1"/>
         <actuator name="axis1_motor" role="actuator1"/>
         <param name="axis1_motor.can_id">1</param>
-        <param name="axis1_motor.gear_ratio">6</param>
+        <param name="axis1_motor.gear_ratio">-6</param>
       </transmission>
 
       <transmission name="axis2_transmission">
@@ -128,7 +128,7 @@
         <actuator name="wrist_b" role="actuator2"/>
         <param name="wrist_a.can_id">5</param>
         <param name="wrist_b.can_id">6</param>
-        <param name="wrist_a.gear_ratio">6</param>
+        <param name="wrist_a.gear_ratio">-6</param>
         <param name="wrist_b.gear_ratio">6</param>
         <param name="ratio">1.0</param>
         <param name="joint1_encoder_actuator">wrist_b</param>
